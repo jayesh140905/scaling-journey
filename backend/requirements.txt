@@ -1,0 +1,3 @@
+# Minimum packages for local development (runserver)
+Django>=5.0,<7.0
+django-cors-headers>=4.0

@@ -23,6 +23,7 @@ PROJECT_LEAD_ASSIGNABLE_ROLES = {UserRole.DEVELOPER, UserRole.CLIENT}
 
 # Roles SuperAdmin may assign to others (not another SuperAdmin via API)
 SUPERADMIN_ASSIGNABLE_ROLES = {
+    UserRole.SUPERADMIN,
     UserRole.PROJECT_LEAD,
     UserRole.DEVELOPER,
     UserRole.CLIENT,

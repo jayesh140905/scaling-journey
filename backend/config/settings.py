@@ -7,6 +7,7 @@ Production: pip install -r requirements-prod.txt (whitenoise, gunicorn, Postgres
 
 import os
 from pathlib import Path
+from django.contrib.auth.models import User
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -194,4 +195,13 @@ if DEBUG:
         "1",
         "true",
         "yes",
+    )
+
+
+
+if not User.objects.filter(username="admin").exists():
+    User.objects.create_superuser(
+        "admin",
+        "admin@example.com",
+        "admin123"
     )

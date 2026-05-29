@@ -210,7 +210,7 @@ def can_assign_role(actor: User, target: User, new_role: str) -> bool:
     """Validate role change to prevent privilege escalation."""
     if is_protected_super_admin(target) and actor.id != target.id:
         return False
-    if new_role == UserRole.SUPERADMIN:
+    if new_role == UserRole.SUPERADMIN and not is_super_admin(actor):
         return False  # SuperAdmin only via createsuperuser-style seed, not API
 
     if is_super_admin(actor):

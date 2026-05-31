@@ -85,7 +85,9 @@ def accessible_project_ids(user: User) -> set[int] | None:
     )
 
     if is_developer(user):
-        ids.update(Task.objects.filter(assignee=user).values_list("project_id", flat=True))
+        ids.update(
+            Task.objects.filter(assignees=user).values_list("project_id", flat=True)
+        )
 
     return ids
 
@@ -140,7 +142,9 @@ def can_edit_task(user: User, task: Task) -> bool:
     if is_project_lead(user):
         return can_access_project(user, task.project)
     if is_developer(user):
-        return task.assignee_id == user.id or user_is_project_member(user, task.project)
+        if task.assignees.filter(pk=user.id).exists():
+            return True
+        return user_is_project_member(user, task.project)
     return False
 
 

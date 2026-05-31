@@ -34,10 +34,10 @@ def dashboard_stats(request):
 
     team_member_count = User.objects.count()
 
-    recent_tasks = task_qs.select_related("assignee", "project").order_by("-created_at")[:5]
+    recent_tasks = task_qs.prefetch_related("assignees").select_related("project").order_by("-created_at")[:5]
     recent_projects = project_qs.prefetch_related("members__user").order_by("-created_at")[:5]
 
-    my_tasks_count = task_qs.filter(assignee_id=user.id).count()
+    my_tasks_count = task_qs.filter(assignees=user).distinct().count()
 
     return json_success(
         {
@@ -77,7 +77,11 @@ def sidebar_data(request):
     }
     if user_id:
         try:
-            tasks = Task.objects.filter(assignee_id=int(user_id)).select_related("project")[:20]
+            tasks = (
+                Task.objects.filter(assignees__id=int(user_id))
+                .select_related("project")
+                .prefetch_related("assignees")[:20]
+            )
             payload["my_tasks"] = [
                 {
                     "id": t.id,

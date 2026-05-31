@@ -6,18 +6,20 @@ import {
     createRaciRow,
     deleteRaciRow,
     getRaciMatrix,
-    setRaciAssignment,
+    updateRaciRowAssignments,
 } from "../api/client";
 import { isReadOnly } from "../utils/permissions";
 import {
     RACI_BADGE_CLASS,
+    RACI_COLUMNS,
     RACI_LABELS,
     RACI_ROLES,
-    assignmentKey,
+    buildRowAssignmentsPayload,
+    userIdsField,
 } from "../utils/raci";
+import RaciMemberMultiSelect from "./RaciMemberMultiSelect";
 
 function RaciBadge({ role }) {
-    if (!role) return <span className="text-zinc-400 text-xs">—</span>;
     return (
         <span
             title={RACI_LABELS[role]}
@@ -28,6 +30,24 @@ function RaciBadge({ role }) {
     );
 }
 
+function ReadOnlyRoleCell({ names }) {
+    if (!names?.length) {
+        return <span className="text-zinc-400 text-xs">—</span>;
+    }
+    return (
+        <div className="flex flex-wrap gap-1">
+            {names.map((name) => (
+                <span
+                    key={name}
+                    className="inline-block rounded-md bg-zinc-100 dark:bg-zinc-800 px-2 py-0.5 text-xs text-zinc-700 dark:text-zinc-300"
+                >
+                    {name}
+                </span>
+            ))}
+        </div>
+    );
+}
+
 export default function ProjectRACI({ projectId, simplified = false }) {
     const authUser = useSelector((state) => state.auth.user);
     const readOnly = isReadOnly(authUser);
@@ -35,10 +55,9 @@ export default function ProjectRACI({ projectId, simplified = false }) {
     const [matrix, setMatrix] = useState(null);
     const [loading, setLoading] = useState(true);
     const [rowSearch, setRowSearch] = useState("");
-    const [memberSearch, setMemberSearch] = useState("");
     const [newRowTitle, setNewRowTitle] = useState("");
     const [addingRow, setAddingRow] = useState(false);
-    const [savingCell, setSavingCell] = useState(null);
+    const [savingRowField, setSavingRowField] = useState(null);
 
     const loadMatrix = useCallback(async () => {
         if (!projectId) return;
@@ -59,14 +78,7 @@ export default function ProjectRACI({ projectId, simplified = false }) {
     }, [loadMatrix]);
 
     const canEdit = matrix?.canEdit && !readOnly;
-
-    const assignmentMap = useMemo(() => {
-        const map = {};
-        for (const a of matrix?.assignments || []) {
-            map[assignmentKey(a.rowId, a.userId)] = a.role;
-        }
-        return map;
-    }, [matrix?.assignments]);
+    const members = matrix?.members || [];
 
     const filteredRows = useMemo(() => {
         const q = rowSearch.trim().toLowerCase();
@@ -74,16 +86,6 @@ export default function ProjectRACI({ projectId, simplified = false }) {
         if (!q) return rows;
         return rows.filter((r) => r.title.toLowerCase().includes(q));
     }, [matrix?.rows, rowSearch]);
-
-    const filteredMembers = useMemo(() => {
-        const q = memberSearch.trim().toLowerCase();
-        const members = matrix?.members || [];
-        if (!q) return members;
-        return members.filter(
-            (m) =>
-                m.name?.toLowerCase().includes(q) || m.email?.toLowerCase().includes(q)
-        );
-    }, [matrix?.members, memberSearch]);
 
     const handleAddRow = async (e) => {
         e.preventDefault();
@@ -112,27 +114,54 @@ export default function ProjectRACI({ projectId, simplified = false }) {
         }
     };
 
-    const handleCellChange = async (rowId, userId, role) => {
+    const validatePayload = (payload) => {
+        if (!payload.responsible?.length) {
+            toast.error("At least one Responsible user is required");
+            return false;
+        }
+        if (!payload.accountable?.length) {
+            toast.error("At least one Accountable user is required");
+            return false;
+        }
+        return true;
+    };
+
+    const handleRoleChange = async (row, field, userIds) => {
         if (!canEdit) return;
-        const key = assignmentKey(rowId, userId);
-        setSavingCell(key);
+
+        const payload = buildRowAssignmentsPayload(row, { [field]: userIds });
+        if (!validatePayload(payload)) return;
+
+        const saveKey = `${row.id}:${field}`;
+        setSavingRowField(saveKey);
         try {
-            await setRaciAssignment(projectId, { rowId, userId, role: role || "" });
+            await updateRaciRowAssignments(projectId, row.id, payload);
             setMatrix((prev) => {
                 if (!prev) return prev;
-                const assignments = prev.assignments.filter(
-                    (a) => !(a.rowId === rowId && a.userId === userId)
+                const idKey = userIdsField(field);
+                const nameKey = field;
+                const idToName = Object.fromEntries(
+                    (prev.members || []).map((m) => [m.id, m.name || m.email])
                 );
-                if (role) assignments.push({ rowId, userId, role });
-                return { ...prev, assignments };
+                const rows = prev.rows.map((r) => {
+                    if (r.id !== row.id) return r;
+                    return {
+                        ...r,
+                        [idKey]: userIds,
+                        [nameKey]: userIds.map((id) => idToName[id]).filter(Boolean),
+                    };
+                });
+                return { ...prev, rows };
             });
         } catch (err) {
             toast.error(err.message || "Failed to save");
             await loadMatrix();
         } finally {
-            setSavingCell(null);
+            setSavingRowField(null);
         }
     };
+
+    const colSpan = RACI_COLUMNS.length + (canEdit ? 2 : 1);
 
     if (loading) {
         return (
@@ -151,7 +180,6 @@ export default function ProjectRACI({ projectId, simplified = false }) {
 
     return (
         <div className="space-y-4">
-            {/* Legend */}
             <div className="flex flex-wrap items-start gap-3 p-4 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-900/50">
                 <Info className="size-4 text-zinc-500 shrink-0 mt-0.5" />
                 <div className="flex flex-wrap gap-3 text-xs">
@@ -172,33 +200,19 @@ export default function ProjectRACI({ projectId, simplified = false }) {
                 )}
             </div>
 
-            {/* Filters */}
             {!simplified && (
-                <div className="flex flex-col sm:flex-row gap-3">
-                    <div className="relative flex-1">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-zinc-400" />
-                        <input
-                            type="search"
-                            placeholder="Search tasks / modules…"
-                            value={rowSearch}
-                            onChange={(e) => setRowSearch(e.target.value)}
-                            className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-zinc-300 dark:border-zinc-700 dark:bg-zinc-900"
-                        />
-                    </div>
-                    <div className="relative flex-1 sm:max-w-xs">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-zinc-400" />
-                        <input
-                            type="search"
-                            placeholder="Search team members…"
-                            value={memberSearch}
-                            onChange={(e) => setMemberSearch(e.target.value)}
-                            className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-zinc-300 dark:border-zinc-700 dark:bg-zinc-900"
-                        />
-                    </div>
+                <div className="relative max-w-md">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-zinc-400" />
+                    <input
+                        type="search"
+                        placeholder="Search tasks / modules…"
+                        value={rowSearch}
+                        onChange={(e) => setRowSearch(e.target.value)}
+                        className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-zinc-300 dark:border-zinc-700 dark:bg-zinc-900"
+                    />
                 </div>
             )}
 
-            {/* Add row */}
             {canEdit && !simplified && (
                 <form onSubmit={handleAddRow} className="flex flex-col sm:flex-row gap-2">
                     <input
@@ -220,7 +234,6 @@ export default function ProjectRACI({ projectId, simplified = false }) {
                 </form>
             )}
 
-            {/* Matrix table */}
             <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
                 <table className="min-w-full text-sm border-collapse">
                     <thead>
@@ -228,14 +241,14 @@ export default function ProjectRACI({ projectId, simplified = false }) {
                             <th className="sticky left-0 z-10 bg-zinc-100 dark:bg-zinc-900 px-4 py-3 text-left font-medium text-zinc-700 dark:text-zinc-300 min-w-[180px] border-b border-r border-zinc-200 dark:border-zinc-800">
                                 Task / Module
                             </th>
-                            {filteredMembers.map((m) => (
+                            {RACI_COLUMNS.map((col) => (
                                 <th
-                                    key={m.id}
-                                    className="px-2 py-3 text-center font-medium text-zinc-600 dark:text-zinc-400 min-w-[88px] border-b border-zinc-200 dark:border-zinc-800"
-                                    title={m.email}
+                                    key={col.field}
+                                    className="px-3 py-3 text-left font-medium text-zinc-600 dark:text-zinc-400 min-w-[180px] border-b border-zinc-200 dark:border-zinc-800"
                                 >
-                                    <span className="block truncate max-w-[100px] mx-auto text-xs">
-                                        {m.name?.split(" ")[0] || m.email}
+                                    <span className="flex items-center gap-2">
+                                        <RaciBadge role={col.role} />
+                                        <span>{col.label}</span>
                                     </span>
                                 </th>
                             ))}
@@ -247,10 +260,7 @@ export default function ProjectRACI({ projectId, simplified = false }) {
                     <tbody>
                         {filteredRows.length === 0 ? (
                             <tr>
-                                <td
-                                    colSpan={filteredMembers.length + (canEdit ? 2 : 1)}
-                                    className="px-4 py-10 text-center text-zinc-500"
-                                >
+                                <td colSpan={colSpan} className="px-4 py-10 text-center text-zinc-500">
                                     No rows yet.{" "}
                                     {canEdit ? "Add a row or create tasks in this project." : ""}
                                 </td>
@@ -259,49 +269,46 @@ export default function ProjectRACI({ projectId, simplified = false }) {
                             filteredRows.map((row) => (
                                 <tr
                                     key={row.id}
-                                    className="hover:bg-zinc-50 dark:hover:bg-zinc-900/40 transition-colors"
+                                    className="hover:bg-zinc-50 dark:hover:bg-zinc-900/40 transition-colors align-top"
                                 >
-                                    <td className="sticky left-0 z-10 bg-white dark:bg-zinc-950 px-4 py-2.5 font-medium text-zinc-800 dark:text-zinc-200 border-r border-b border-zinc-100 dark:border-zinc-800">
+                                    <td className="sticky left-0 z-10 bg-white dark:bg-zinc-950 px-4 py-3 font-medium text-zinc-800 dark:text-zinc-200 border-r border-b border-zinc-100 dark:border-zinc-800">
                                         {row.title}
                                     </td>
-                                    {filteredMembers.map((m) => {
-                                        const key = assignmentKey(row.id, m.id);
-                                        const value = assignmentMap[key] || "";
-                                        const busy = savingCell === key;
+                                    {RACI_COLUMNS.map((col) => {
+                                        const idKey = userIdsField(col.field);
+                                        const selectedIds = row[idKey] || [];
+                                        const busy = savingRowField === `${row.id}:${col.field}`;
+                                        const required =
+                                            col.field === "responsible" ||
+                                            col.field === "accountable";
+
                                         return (
                                             <td
-                                                key={m.id}
-                                                className="px-1 py-2 text-center border-b border-zinc-100 dark:border-zinc-800"
+                                                key={col.field}
+                                                className="px-2 py-2 border-b border-zinc-100 dark:border-zinc-800"
                                             >
                                                 {canEdit ? (
-                                                    <select
-                                                        value={value}
-                                                        disabled={busy}
-                                                        onChange={(e) =>
-                                                            handleCellChange(
-                                                                row.id,
-                                                                m.id,
-                                                                e.target.value
-                                                            )
+                                                    <RaciMemberMultiSelect
+                                                        members={members}
+                                                        selectedIds={selectedIds}
+                                                        busy={busy}
+                                                        onChange={(ids) =>
+                                                            handleRoleChange(row, col.field, ids)
                                                         }
-                                                        className="w-full max-w-[4rem] mx-auto text-xs rounded-md border border-zinc-200 dark:border-zinc-700 dark:bg-zinc-900 py-1 text-center cursor-pointer hover:border-blue-400 transition-colors"
-                                                        title={`${RACI_LABELS[value] || "Unset"} — ${m.name}`}
-                                                    >
-                                                        <option value="">—</option>
-                                                        {RACI_ROLES.map((r) => (
-                                                            <option key={r} value={r}>
-                                                                {r}
-                                                            </option>
-                                                        ))}
-                                                    </select>
+                                                        placeholder={
+                                                            required
+                                                                ? "Add (required)…"
+                                                                : "Add member…"
+                                                        }
+                                                    />
                                                 ) : (
-                                                    <RaciBadge role={value} />
+                                                    <ReadOnlyRoleCell names={row[col.field]} />
                                                 )}
                                             </td>
                                         );
                                     })}
                                     {canEdit && (
-                                        <td className="px-2 py-2 border-b border-zinc-100 dark:border-zinc-800">
+                                        <td className="px-2 py-3 border-b border-zinc-100 dark:border-zinc-800">
                                             <button
                                                 type="button"
                                                 onClick={() => handleDeleteRow(row.id)}

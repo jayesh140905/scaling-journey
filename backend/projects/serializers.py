@@ -37,6 +37,6 @@ def project_to_dict(project, include_tasks=True, include_members=True):
 
         data["tasks"] = [
             task_to_dict(t, include_comments=False)
-            for t in project.tasks.select_related("assignee").all()
+            for t in project.tasks.prefetch_related("assignees").all()
         ]
     return data

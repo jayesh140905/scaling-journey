@@ -51,7 +51,7 @@ def chat_send(request, project_id):
         return json_error("message is required")
 
     tasks = list(
-        Task.objects.filter(project=project).select_related("assignee").order_by("-created_at")
+        Task.objects.filter(project=project).prefetch_related("assignees").order_by("-created_at")
     )
 
     user_message = ProjectChatMessage.objects.create(

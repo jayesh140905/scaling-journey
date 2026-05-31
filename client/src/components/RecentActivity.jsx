@@ -80,15 +80,14 @@ const RecentActivity = () => {
                                             </div>
                                             <div className="flex items-center gap-3 text-xs text-zinc-500 dark:text-zinc-400">
                                                 <span className="capitalize">{task.type.toLowerCase()}</span>
-                                                {task.assignee && (
-                                                    <div className="flex items-center gap-1">
-                                                        <div className="w-4 h-4 bg-zinc-300 dark:bg-zinc-700 rounded-full flex items-center justify-center text-[10px] text-zinc-800 dark:text-zinc-200">
-                                                            {(task.assignee.name ||
-                                                                task.assignee.email ||
-                                                                "?")[0].toUpperCase()}
-                                                        </div>
-                                                        {task.assignee.name}
-                                                    </div>
+                                                {(task.assignees?.length > 0 || task.assignee) && (
+                                                    <span className="truncate max-w-[140px]">
+                                                        {task.assignees?.length > 0
+                                                            ? task.assignees
+                                                                  .map((a) => a.name || a.email)
+                                                                  .join(", ")
+                                                            : task.assignee?.name || task.assignee?.email}
+                                                    </span>
                                                 )}
                                                 {(task.updatedAt || task.updated_at) && (
                                                     <span>

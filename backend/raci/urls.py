@@ -11,8 +11,8 @@ urlpatterns = [
         name="raci-row-delete",
     ),
     path(
-        "project/<int:project_id>/assignments/",
-        views.raci_assignment_set,
-        name="raci-assignment-set",
+        "project/<int:project_id>/rows/<int:row_id>/assignments/",
+        views.raci_row_assignments_set,
+        name="raci-row-assignments-set",
     ),
 ]

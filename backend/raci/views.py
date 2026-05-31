@@ -1,5 +1,5 @@
 """
-RACI matrix API — per-project rows, members as columns, R/A/C/I assignments.
+RACI matrix API — per-project rows with R/A/C/I columns (multi-member per role).
 """
 
 from django.shortcuts import get_object_or_404
@@ -14,8 +14,13 @@ from core.permissions import (
 from core.rbac import require_auth
 from core.utils import api_view, json_error, json_success, parse_int, parse_json_body
 from projects.models import Project
-from raci.models import RACIAssignment, RACIRole, RACIRow
-from raci.serializers import matrix_payload, raci_assignment_to_dict, raci_row_to_dict
+from raci.models import RACIAssignment, RACIRow
+from raci.serializers import (
+    FIELD_TO_ROLE,
+    ROLE_FIELDS,
+    matrix_payload,
+    raci_row_to_dict,
+)
 
 
 def _get_project(actor, project_id):
@@ -26,7 +31,7 @@ def _get_project(actor, project_id):
 
 
 def _matrix_members(project, actor):
-    """Valid column users: project team with assignable roles (+ lead)."""
+    """Valid assignable users for RACI multi-selects."""
     return list(assignable_users_for_project(project, actor))
 
 
@@ -150,12 +155,30 @@ def raci_row_delete(request, project_id, row_id):
     return json_success(message="Row deleted")
 
 
+def _parse_user_id_list(data, field):
+    """Accept camelCase lists of user ids for a RACI column."""
+    camel = f"{field}UserIds"
+    raw = data.get(field) if field in data else data.get(camel)
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        return None
+    ids = []
+    for item in raw:
+        uid = parse_int(item)
+        if uid is None:
+            return None
+        ids.append(uid)
+    return list(dict.fromkeys(ids))
+
+
 @api_view(["POST"])
 @require_auth
-def raci_assignment_set(request, project_id):
+def raci_row_assignments_set(request, project_id, row_id):
     pk = parse_int(project_id)
-    if pk is None:
-        return json_error("Invalid project id")
+    rid = parse_int(row_id)
+    if pk is None or rid is None:
+        return json_error("Invalid id")
     actor = request.current_user
     project, err = _get_project(actor, pk)
     if err:
@@ -167,43 +190,41 @@ def raci_assignment_set(request, project_id):
     if data is None:
         return json_error("Invalid JSON body")
 
-    row_id = parse_int(data.get("rowId") or data.get("row_id"))
-    user_id = parse_int(data.get("userId") or data.get("user_id"))
-    role = (data.get("role") or "").strip().upper()
+    row = get_object_or_404(RACIRow, pk=rid, project=project)
+    valid_ids = _valid_member_ids(project, actor)
 
-    if not row_id or not user_id:
-        return json_error("rowId and userId are required")
+    role_user_ids = {}
+    for field in ROLE_FIELDS:
+        ids = _parse_user_id_list(data, field)
+        if ids is None:
+            return json_error(f"{field} must be a list of user ids")
+        for uid in ids:
+            if uid not in valid_ids:
+                return json_error("User is not a valid project member for RACI", status=400)
+        role_user_ids[field] = ids
 
-    row = get_object_or_404(RACIRow, pk=row_id, project=project)
-    if user_id not in _valid_member_ids(project, actor):
-        return json_error("User is not a valid project member for RACI", status=400)
+    responsible = role_user_ids["responsible"]
+    accountable = role_user_ids["accountable"]
+    if not responsible:
+        return json_error("At least one Responsible user is required", status=400)
+    if not accountable:
+        return json_error("At least one Accountable user is required", status=400)
 
-    if role == "" or role == "NONE":
-        RACIAssignment.objects.filter(row=row, user_id=user_id).delete()
-        log_activity(
-            actor,
-            "RACI_ASSIGNMENT_CLEARED",
-            f"Cleared RACI for user {user_id} on row '{row.title}'",
-            entity_type="project",
-            entity_id=project.id,
-            metadata={"rowId": row_id, "userId": user_id},
-        )
-        return json_success(message="Assignment cleared")
+    RACIAssignment.objects.filter(row=row).delete()
+    to_create = []
+    for field, ids in role_user_ids.items():
+        role = FIELD_TO_ROLE[field]
+        for uid in ids:
+            to_create.append(RACIAssignment(row=row, user_id=uid, role=role))
+    if to_create:
+        RACIAssignment.objects.bulk_create(to_create)
 
-    if role not in RACIRole.values:
-        return json_error("role must be one of: R, A, C, I")
-
-    assignment, _created = RACIAssignment.objects.update_or_create(
-        row=row,
-        user_id=user_id,
-        defaults={"role": role},
-    )
     log_activity(
         actor,
-        "RACI_ASSIGNMENT_UPDATED",
-        f"Set RACI {role} for user {user_id} on '{row.title}'",
+        "RACI_ROW_ASSIGNMENTS_UPDATED",
+        f"Updated RACI assignments on '{row.title}'",
         entity_type="project",
         entity_id=project.id,
-        metadata={"rowId": row_id, "userId": user_id, "role": role},
+        metadata={"rowId": rid, **role_user_ids},
     )
-    return json_success(raci_assignment_to_dict(assignment), message="Assignment saved")
+    return json_success(message="Assignments saved")

@@ -15,6 +15,23 @@ export const RACI_LABELS = {
     I: "Informed",
 };
 
-export function assignmentKey(rowId, userId) {
-    return `${rowId}:${userId}`;
+/** Fixed matrix columns (role code + API field keys). */
+export const RACI_COLUMNS = [
+    { role: "R", field: "responsible", label: "Responsible", short: "R" },
+    { role: "A", field: "accountable", label: "Accountable", short: "A" },
+    { role: "C", field: "consulted", label: "Consulted", short: "C" },
+    { role: "I", field: "informed", label: "Informed", short: "I" },
+];
+
+export function userIdsField(field) {
+    return `${field}UserIds`;
+}
+
+export function buildRowAssignmentsPayload(row, overrides = {}) {
+    const payload = {};
+    for (const { field } of RACI_COLUMNS) {
+        const key = userIdsField(field);
+        payload[field] = overrides[field] ?? row[key] ?? [];
+    }
+    return payload;
 }

@@ -1,9 +1,18 @@
 import { format } from "date-fns";
 import toast from "react-hot-toast";
 import { useDispatch } from "react-redux";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import {
+    EMPTY_TASK_FILTERS,
+    applyTaskFiltersToSearchParams,
+    hasActiveTaskFilters,
+    parseTaskFiltersFromSearchParams,
+    taskMatchesFilters,
+} from "../utils/taskFilters";
 import { deleteTask, updateTask } from "../features/workspaceSlice";
+import { taskAssigneeNames } from "../utils/taskAssignees";
+import AssigneeAvatars from "./AssigneeAvatars";
 import { Bug, CalendarIcon, GitCommit, MessageSquare, Square, Trash, XIcon, Zap } from "lucide-react";
 
 const typeIcons = {
@@ -20,39 +29,50 @@ const priorityTexts = {
     HIGH: { background: "bg-emerald-100 dark:bg-emerald-950", prioritycolor: "text-emerald-600 dark:text-emerald-400" },
 };
 
-const ProjectTasks = ({ tasks }) => {
+const ProjectTasks = ({ tasks, searchParams, setSearchParams }) => {
     const dispatch = useDispatch();
     const navigate = useNavigate();
     const [selectedTasks, setSelectedTasks] = useState([]);
 
-    const [filters, setFilters] = useState({
-        status: "",
-        type: "",
-        priority: "",
-        assignee: "",
-    });
+    const [filters, setFilters] = useState(EMPTY_TASK_FILTERS);
 
-    const assigneeList = useMemo(
-        () => Array.from(new Set(tasks.map((t) => t.assignee?.name).filter(Boolean))),
-        [tasks]
+    useEffect(() => {
+        if (!searchParams) return;
+        setFilters(parseTaskFiltersFromSearchParams(searchParams));
+    }, [searchParams]);
+
+    const assigneeList = useMemo(() => {
+        const names = new Set();
+        for (const t of tasks) {
+            for (const n of taskAssigneeNames(t)) names.add(n);
+        }
+        return [...names].sort();
+    }, [tasks]);
+
+    const filteredTasks = useMemo(
+        () => tasks.filter((task) => taskMatchesFilters(task, filters)),
+        [filters, tasks]
     );
 
-    const filteredTasks = useMemo(() => {
-        return tasks.filter((task) => {
-            const { status, type, priority, assignee } = filters;
-            return (
-                (!status || task.status === status) &&
-                (!type || task.type === type) &&
-                (!priority || task.priority === priority) &&
-                (!assignee || task.assignee?.name === assignee)
-            );
-        });
-    }, [filters, tasks]);
+    const syncFilters = (next) => {
+        setFilters(next);
+        if (setSearchParams && searchParams) {
+            const params = applyTaskFiltersToSearchParams(searchParams, next);
+            setSearchParams(params, { replace: true });
+        }
+    };
 
     const handleFilterChange = (e) => {
         const { name, value } = e.target;
-        setFilters((prev) => ({ ...prev, [name]: value }));
+        const next = { ...filters, [name]: value };
+        if (name === "status" || name === "type" || name === "priority" || name === "assignee") {
+            next.overdue = false;
+            next.active = false;
+        }
+        syncFilters(next);
     };
+
+    const clearFilters = () => syncFilters({ ...EMPTY_TASK_FILTERS });
 
     const handleStatusChange = async (taskId, newStatus) => {
         try {
@@ -125,7 +145,13 @@ const ProjectTasks = ({ tasks }) => {
                         ],
                     };
                     return (
-                        <select key={name} name={name} onChange={handleFilterChange} className=" border not-dark:bg-white border-zinc-300 dark:border-zinc-800 outline-none px-3 py-1 rounded text-sm text-zinc-900 dark:text-zinc-200" >
+                        <select
+                            key={name}
+                            name={name}
+                            value={filters[name] || ""}
+                            onChange={handleFilterChange}
+                            className=" border not-dark:bg-white border-zinc-300 dark:border-zinc-800 outline-none px-3 py-1 rounded text-sm text-zinc-900 dark:text-zinc-200"
+                        >
                             {options[name].map((opt, idx) => (
                                 <option key={idx} value={opt.value}>{opt.label}</option>
                             ))}
@@ -133,9 +159,20 @@ const ProjectTasks = ({ tasks }) => {
                     );
                 })}
 
-                {/* Reset filters */}
-                {(filters.status || filters.type || filters.priority || filters.assignee) && (
-                    <button type="button" onClick={() => setFilters({ status: "", type: "", priority: "", assignee: "" })} className="px-3 py-1 flex items-center gap-2 rounded bg-gradient-to-br from-purple-400 to-purple-500 text-zinc-100 dark:text-zinc-200 text-sm transition-colors" >
+                {(filters.overdue || filters.active) && (
+                    <span className="px-3 py-1 rounded text-xs border border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400">
+                        {filters.overdue && "Overdue"}
+                        {filters.overdue && filters.active && " · "}
+                        {filters.active && "In progress (active)"}
+                    </span>
+                )}
+
+                {hasActiveTaskFilters(filters) && (
+                    <button
+                        type="button"
+                        onClick={clearFilters}
+                        className="px-3 py-1 flex items-center gap-2 rounded bg-gradient-to-br from-purple-400 to-purple-500 text-zinc-100 dark:text-zinc-200 text-sm transition-colors"
+                    >
                         <XIcon className="size-3" /> Reset
                     </button>
                 )}
@@ -162,7 +199,7 @@ const ProjectTasks = ({ tasks }) => {
                                     <th className="px-4 py-3">Type</th>
                                     <th className="px-4 py-3">Priority</th>
                                     <th className="px-4 py-3">Status</th>
-                                    <th className="px-4 py-3">Assignee</th>
+                                    <th className="px-4 py-3">Assignees</th>
                                     <th className="px-4 py-3">Due Date</th>
                                 </tr>
                             </thead>
@@ -197,10 +234,7 @@ const ProjectTasks = ({ tasks }) => {
                                                     </select>
                                                 </td>
                                                 <td className="px-4 py-2">
-                                                    <div className="flex items-center gap-2">
-                                                        <img src={task.assignee?.image} className="size-5 rounded-full" alt="avatar" />
-                                                        {task.assignee?.name || "-"}
-                                                    </div>
+                                                    <AssigneeAvatars task={task} />
                                                 </td>
                                                 <td className="px-4 py-2">
                                                     <div className="flex items-center gap-1 text-zinc-600 dark:text-zinc-400">
@@ -256,9 +290,8 @@ const ProjectTasks = ({ tasks }) => {
                                             </select>
                                         </div>
 
-                                        <div className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
-                                            <img src={task.assignee?.image} className="size-5 rounded-full" alt="avatar" />
-                                            {task.assignee?.name || "-"}
+                                        <div className="text-sm text-zinc-700 dark:text-zinc-300">
+                                            <AssigneeAvatars task={task} />
                                         </div>
 
                                         <div className="flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-400">

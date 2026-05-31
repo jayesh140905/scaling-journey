@@ -30,7 +30,12 @@ function MyTasksSidebar() {
         const userId = user?.id || '';
         if (!userId || !currentWorkspace) return;
         const currentWorkspaceTasks = currentWorkspace.projects.flatMap((project) => {
-            return project.tasks.filter((task) => task?.assignee?.id === userId);
+            return project.tasks.filter((task) => {
+                const ids = task.assigneeIds || [];
+                if (ids.some((id) => String(id) === String(userId))) return true;
+                if (task.assignees?.some((a) => String(a.id) === String(userId))) return true;
+                return String(task.assignee?.id) === String(userId);
+            });
         });
 
         setMyTasks(currentWorkspaceTasks);

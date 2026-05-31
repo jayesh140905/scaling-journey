@@ -9,7 +9,6 @@ from core.permissions import (
     accessible_project_ids,
     can_access_project,
     can_assign_tasks,
-    is_valid_task_assignee,
 )
 from core.rbac import (
     check_can_create_task,
@@ -19,9 +18,19 @@ from core.rbac import (
 )
 from core.utils import api_view, json_error, json_success, parse_int, parse_json_body
 from projects.models import Project
+from tasks.assignee_utils import (
+    assignee_ids_requested,
+    parse_assignee_ids_from_body,
+    resolve_assignee_users,
+    set_task_assignees,
+)
 from tasks.models import Task, TaskPriority, TaskStatus, TaskType
 from tasks.serializers import task_to_dict
 from users.models import User, UserRole
+
+
+def _task_queryset_base():
+    return Task.objects.select_related("project").prefetch_related("assignees")
 
 
 def _parse_date(value):
@@ -39,7 +48,7 @@ def _parse_date(value):
 
 
 def _get_task_queryset(request):
-    qs = Task.objects.select_related("assignee", "project")
+    qs = _task_queryset_base()
 
     search = request.GET.get("search") or request.GET.get("q")
     if search:
@@ -60,7 +69,7 @@ def _get_task_queryset(request):
     if assignee:
         pk = parse_int(assignee)
         if pk:
-            qs = qs.filter(assignee_id=pk)
+            qs = qs.filter(assignees__id=pk).distinct()
 
     project_id = request.GET.get("project") or request.GET.get("project_id")
     if project_id:
@@ -90,7 +99,7 @@ def task_detail(request, task_id):
     pk = parse_int(task_id)
     if pk is None:
         return json_error("Invalid task id")
-    task = get_object_or_404(Task.objects.select_related("assignee", "project"), pk=pk)
+    task = get_object_or_404(_task_queryset_base(), pk=pk)
     if not can_access_project(request.current_user, task.project):
         return json_error("You do not have access to this task", status=403)
     return json_success(task_to_dict(task))
@@ -113,7 +122,7 @@ def tasks_by_project(request, project_id):
 @require_auth
 def my_tasks(request):
     user = request.current_user
-    tasks = Task.objects.filter(assignee_id=user.id).select_related("assignee", "project")
+    tasks = _task_queryset_base().filter(assignees=user).distinct()
     ids = accessible_project_ids(user)
     if ids is not None:
         tasks = tasks.filter(project_id__in=ids)
@@ -151,17 +160,17 @@ def task_create(request):
     if task_type not in TaskType.values:
         return json_error(f"type must be one of: {', '.join(TaskType.values)}")
 
-    assignee_id = parse_int(data.get("assignee") or data.get("assigneeId") or data.get("assignee_id"))
-    if assignee_id and not can_assign_tasks(actor):
-        assignee_id = actor.id
-    assignee = User.objects.filter(pk=assignee_id).first() if assignee_id else None
-    if assignee and not is_valid_task_assignee(project, actor, assignee):
-        return json_error(
-            "Selected user cannot be assigned to tasks in this project",
-            status=400,
-        )
-    if actor.role == UserRole.DEVELOPER and not assignee:
-        assignee = actor
+    assignee_ids = parse_assignee_ids_from_body(data)
+    if assignee_ids is None:
+        return json_error("assigneeIds must be a list of user ids")
+    if assignee_ids and not can_assign_tasks(actor):
+        assignee_ids = [actor.id]
+    if actor.role == UserRole.DEVELOPER and not assignee_ids:
+        assignee_ids = [actor.id]
+
+    users, assignee_err = resolve_assignee_users(project, actor, assignee_ids)
+    if assignee_err:
+        return json_error(assignee_err, status=400)
 
     task = Task.objects.create(
         title=title,
@@ -170,9 +179,11 @@ def task_create(request):
         priority=priority,
         status=status,
         due_date=_parse_date(data.get("due_date")),
-        assignee=assignee,
         project=project,
     )
+    set_task_assignees(task, users)
+
+    task = _task_queryset_base().get(pk=task.pk)
     log_activity(
         actor,
         "TASK_CREATED",
@@ -200,9 +211,8 @@ def task_update(request, task_id):
     if data is None:
         return json_error("Invalid JSON body")
 
-    if "assignee" in data or "assigneeId" in data or "assignee_id" in data:
-        if not can_assign_tasks(actor):
-            return json_error("Only Project Lead and SuperAdmin can reassign tasks", status=403)
+    if assignee_ids_requested(data) and not can_assign_tasks(actor):
+        return json_error("Only Project Lead and SuperAdmin can reassign tasks", status=403)
 
     if "title" in data:
         task.title = (data["title"] or task.title).strip()
@@ -216,21 +226,21 @@ def task_update(request, task_id):
         task.status = data["status"]
     if "due_date" in data:
         task.due_date = _parse_date(data["due_date"])
-    if "assignee" in data or "assigneeId" in data or "assignee_id" in data:
-        aid = parse_int(data.get("assignee") or data.get("assigneeId") or data.get("assignee_id"))
-        new_assignee = User.objects.filter(pk=aid).first() if aid else None
-        if new_assignee and not is_valid_task_assignee(task.project, actor, new_assignee):
-            return json_error(
-                "Selected user cannot be assigned to tasks in this project",
-                status=400,
-            )
-        task.assignee = new_assignee
+    if assignee_ids_requested(data):
+        assignee_ids = parse_assignee_ids_from_body(data)
+        if assignee_ids is None:
+            return json_error("assigneeIds must be a list of user ids")
+        users, assignee_err = resolve_assignee_users(task.project, actor, assignee_ids)
+        if assignee_err:
+            return json_error(assignee_err, status=400)
+        set_task_assignees(task, users)
     if "project" in data or "projectId" in data:
         pid = parse_int(data.get("project") or data.get("projectId"))
         if pid:
             task.project = get_object_or_404(Project, pk=pid)
 
     task.save()
+    task = _task_queryset_base().get(pk=task.pk)
     log_activity(actor, "TASK_UPDATED", f"Updated task '{task.title}'", entity_type="task", entity_id=task.id)
     return json_success(task_to_dict(task), message="Task updated")
 
@@ -257,6 +267,7 @@ def task_status_update(request, task_id):
 
     task.status = status
     task.save(update_fields=["status", "updated_at"])
+    task = _task_queryset_base().get(pk=task.pk)
     log_activity(
         request.current_user,
         "TASK_STATUS_CHANGED",

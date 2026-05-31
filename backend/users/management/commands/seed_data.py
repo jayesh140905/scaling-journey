@@ -60,10 +60,10 @@ class Command(BaseCommand):
                 type=ttype,
                 status=status,
                 priority=priority,
-                assignee=assignee,
                 project=project,
                 due_date=date.today() + timedelta(days=14),
             )
+            t.assignees.add(assignee)
             created_tasks.append(t)
 
         Comment.objects.create(

@@ -41,7 +41,7 @@ def _parse_date(value):
 def _get_project_queryset(request):
     qs = Project.objects.prefetch_related(
         "members__user",
-        "tasks__assignee",
+        "tasks__assignees",
     ).select_related("team_lead")
 
     search = request.GET.get("search") or request.GET.get("q")
@@ -266,7 +266,7 @@ def project_search(request):
     projects = filter_projects_for_user(
         Project.objects.filter(
             Q(title__icontains=q) | Q(description__icontains=q)
-        ).prefetch_related("members__user", "tasks__assignee"),
+        ).prefetch_related("members__user", "tasks__assignees"),
         request.current_user,
     )
     return json_success([project_to_dict(p) for p in projects])

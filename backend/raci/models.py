@@ -36,7 +36,7 @@ class RACIRow(models.Model):
 
 
 class RACIAssignment(models.Model):
-    """RACI value for one user on one matrix row."""
+    """One user assigned to one RACI role on one matrix row (multiple users per role)."""
 
     row = models.ForeignKey(RACIRow, on_delete=models.CASCADE, related_name="assignments")
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="raci_assignments")
@@ -44,7 +44,7 @@ class RACIAssignment(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        unique_together = ("row", "user")
+        unique_together = ("row", "user", "role")
 
     def __str__(self):
         return f"{self.user_id} → {self.role} on row {self.row_id}"

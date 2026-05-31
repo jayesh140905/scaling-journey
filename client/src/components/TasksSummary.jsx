@@ -4,9 +4,12 @@ import { useSelector } from "react-redux";
 
 function taskMatchesUser(task, user) {
     if (!user) return false;
+    const ids = task.assigneeIds || task.assignee_ids || [];
+    if (ids.some((id) => String(id) === String(user.id))) return true;
     const assigneeId = task.assigneeId ?? task.assignee_id;
     if (assigneeId != null && String(assigneeId) === String(user.id)) return true;
-    return task.assignee?.email === user.email;
+    const assignees = task.assignees || (task.assignee ? [task.assignee] : []);
+    return assignees.some((a) => a?.email === user.email || String(a?.id) === String(user.id));
 }
 
 export default function TasksSummary() {

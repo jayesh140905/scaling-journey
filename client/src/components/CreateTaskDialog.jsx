@@ -6,8 +6,8 @@ import toast from "react-hot-toast";
 import { createTask, getProjectAssignees, getUsers } from "../api/client";
 import { normalizeTask } from "../api/normalize";
 import { addTask } from "../features/workspaceSlice";
+import AssigneeMultiSelect from "./AssigneeMultiSelect";
 import {
-    assigneeLabel,
     filterAssignableUsers,
     membersToUsers,
     mergeAssigneeLists,
@@ -32,7 +32,7 @@ export default function CreateTaskDialog({ showCreateTask, setShowCreateTask, pr
         type: "TASK",
         status: "TODO",
         priority: "MEDIUM",
-        assigneeId: "",
+        assigneeIds: [],
         due_date: "",
     });
 
@@ -114,10 +114,10 @@ export default function CreateTaskDialog({ showCreateTask, setShowCreateTask, pr
                 due_date: formData.due_date || null,
             };
 
-            if (formData.assigneeId) {
-                payload.assigneeId = Number(formData.assigneeId);
+            if (formData.assigneeIds.length > 0) {
+                payload.assigneeIds = formData.assigneeIds.map(Number);
             } else if (authUser?.role === "DEVELOPER" && authUser?.id) {
-                payload.assigneeId = Number(authUser.id);
+                payload.assigneeIds = [Number(authUser.id)];
             }
 
             const created = await createTask(payload);
@@ -131,7 +131,7 @@ export default function CreateTaskDialog({ showCreateTask, setShowCreateTask, pr
                 type: "TASK",
                 status: "TODO",
                 priority: "MEDIUM",
-                assigneeId: "",
+                assigneeIds: [],
                 due_date: "",
             });
         } catch (error) {
@@ -202,43 +202,33 @@ export default function CreateTaskDialog({ showCreateTask, setShowCreateTask, pr
                         </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-4">
-                        <div className="space-y-1">
-                            <label className="text-sm font-medium">Assignee</label>
-                            <select
-                                value={formData.assigneeId}
-                                onChange={(e) =>
-                                    setFormData({ ...formData, assigneeId: e.target.value })
-                                }
-                                disabled={assigneeLoading || assigneeOptions.length === 0}
-                                className="w-full rounded dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 px-3 py-2 text-zinc-900 dark:text-zinc-200 text-sm mt-1 disabled:opacity-60"
-                            >
-                                <option value="">
-                                    {assigneeLoading
-                                        ? "Loading assignees..."
-                                        : assigneeOptions.length === 0
-                                          ? "No assignees available"
-                                          : "Unassigned"}
-                                </option>
-                                {assigneeOptions.map((user) => (
-                                    <option key={user.id} value={String(user.id)}>
-                                        {assigneeLabel(user)}
-                                    </option>
-                                ))}
-                            </select>
-                            {assigneeLoading && (
-                                <p className="text-xs text-zinc-500 mt-1 flex items-center gap-1">
-                                    <Loader2 className="size-3 animate-spin" />
-                                    Loading team members...
-                                </p>
-                            )}
-                            {assigneeError && !assigneeLoading && (
-                                <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
-                                    {assigneeError}
-                                </p>
-                            )}
-                        </div>
+                    <div className="space-y-1">
+                        <label className="text-sm font-medium">Assignees</label>
+                        <AssigneeMultiSelect
+                            users={assigneeOptions}
+                            selectedIds={formData.assigneeIds}
+                            onChange={(assigneeIds) =>
+                                setFormData({ ...formData, assigneeIds })
+                            }
+                            loading={assigneeLoading}
+                            disabled={assigneeOptions.length === 0 && !assigneeLoading}
+                            placeholder="Add assignee…"
+                            emptyLabel="Unassigned"
+                        />
+                        {assigneeLoading && (
+                            <p className="text-xs text-zinc-500 mt-1 flex items-center gap-1">
+                                <Loader2 className="size-3 animate-spin" />
+                                Loading team members...
+                            </p>
+                        )}
+                        {assigneeError && !assigneeLoading && (
+                            <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
+                                {assigneeError}
+                            </p>
+                        )}
+                    </div>
 
+                    <div className="grid grid-cols-2 gap-4">
                         <div className="space-y-1">
                             <label className="text-sm font-medium">Status</label>
                             <select

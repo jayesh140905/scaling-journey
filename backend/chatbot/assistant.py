@@ -52,8 +52,9 @@ def generate_project_reply(project, tasks, user_message: str) -> str:
         if open_tasks and ("list" in msg or "show" in msg or "what" in msg):
             lines.append("Open tasks:")
             for t in open_tasks:
-                assignee = t.assignee.name if t.assignee else "Unassigned"
-                lines.append(f"• {t.title} ({t.status}, {assignee})")
+                names = [u.name for u in t.assignees.all()]
+                assignee_label = ", ".join(names) if names else "Unassigned"
+                lines.append(f"• {t.title} ({t.status}, {assignee_label})")
         return " ".join(lines)
 
     if any(k in msg for k in ("overdue", "late", "behind")):

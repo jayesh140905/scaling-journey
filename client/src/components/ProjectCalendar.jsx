@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { format, isSameDay, isBefore, startOfMonth, endOfMonth, eachDayOfInterval, addMonths, subMonths } from "date-fns";
 import { CalendarIcon, Clock, User, ChevronLeft, ChevronRight } from "lucide-react";
+import { formatAssigneeList } from "../utils/taskAssignees";
 
 const typeColors = {
     BUG: "bg-red-200 text-red-800 dark:bg-red-500 dark:text-red-900",
@@ -110,12 +111,10 @@ const ProjectCalendar = ({ tasks }) => {
                                     </div>
                                     <div className="flex justify-between text-xs text-zinc-600 dark:text-zinc-400">
                                         <span className="capitalize">{task.priority.toLowerCase()} priority</span>
-                                        {task.assignee && (
-                                            <span className="flex items-center gap-1">
-                                                <User className="w-3 h-3" />
-                                                {task.assignee.name}
-                                            </span>
-                                        )}
+                                        <span className="flex items-center gap-1">
+                                            <User className="w-3 h-3" />
+                                            {formatAssigneeList(task)}
+                                        </span>
                                     </div>
                                 </div>
                             ))}

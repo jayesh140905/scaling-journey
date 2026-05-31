@@ -43,12 +43,10 @@ class Task(models.Model):
         default=TaskStatus.TODO,
     )
     due_date = models.DateField(null=True, blank=True)
-    assignee = models.ForeignKey(
+    assignees = models.ManyToManyField(
         User,
-        on_delete=models.SET_NULL,
-        null=True,
+        related_name="assigned_tasks",
         blank=True,
-        related_name="tasks",
     )
     project = models.ForeignKey(
         Project,

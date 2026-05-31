@@ -2,6 +2,9 @@ from users.serializers import user_to_dict
 
 
 def task_to_dict(task, include_comments=True):
+    assignee_users = list(task.assignees.all())
+    primary = assignee_users[0] if assignee_users else None
+
     data = {
         "id": task.id,
         "projectId": task.project_id,
@@ -10,12 +13,14 @@ def task_to_dict(task, include_comments=True):
         "type": task.type,
         "priority": task.priority,
         "status": task.status,
-        "assigneeId": task.assignee_id,
+        "assigneeIds": [u.id for u in assignee_users],
+        "assignees": [user_to_dict(u, include_permissions=False) for u in assignee_users],
+        "assigneeId": primary.id if primary else None,
+        "assignee": user_to_dict(primary),
         "due_date": task.due_date.isoformat() if task.due_date else None,
         "createdAt": task.created_at.isoformat(),
         "updatedAt": task.updated_at.isoformat(),
         "created_at": task.created_at.isoformat(),
-        "assignee": user_to_dict(task.assignee),
     }
     if include_comments:
         from comments.serializers import comment_to_dict

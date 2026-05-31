@@ -1,8 +1,10 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { useSelector } from "react-redux";
 import { can, isReadOnly } from "../utils/permissions";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeftIcon, PlusIcon, SettingsIcon, BarChart3Icon, CalendarIcon, FileStackIcon, ZapIcon, Bot, Grid3x3 } from "lucide-react";
+import { ArrowLeftIcon, PlusIcon, SettingsIcon, BarChart3Icon, CalendarIcon, FileStackIcon, ZapIcon, Bot, Grid3x3, Download, Loader2 } from "lucide-react";
+import toast from "react-hot-toast";
+import { downloadProjectReport } from "../utils/projectReport";
 import ProjectRACI from "../components/ProjectRACI";
 import ProjectChatbot from "../components/ProjectChatbot";
 import ProjectAnalytics from "../components/ProjectAnalytics";
@@ -10,6 +12,7 @@ import ProjectSettings from "../components/ProjectSettings";
 import CreateTaskDialog from "../components/CreateTaskDialog";
 import ProjectCalendar from "../components/ProjectCalendar";
 import ProjectTasks from "../components/ProjectTasks";
+import { applyTaskFiltersToSearchParams } from "../utils/taskFilters";
 
 export default function ProjectDetail() {
 
@@ -26,6 +29,20 @@ export default function ProjectDetail() {
     const [tasks, setTasks] = useState([]);
     const [showCreateTask, setShowCreateTask] = useState(false);
     const [activeTab, setActiveTab] = useState(tab || "tasks");
+    const [downloadingReport, setDownloadingReport] = useState(false);
+
+    const handleDownloadReport = () => {
+        if (!project) return;
+        setDownloadingReport(true);
+        try {
+            downloadProjectReport(project, tasks);
+            toast.success("Report downloaded");
+        } catch (err) {
+            toast.error(err?.message || "Failed to generate report");
+        } finally {
+            setDownloadingReport(false);
+        }
+    };
 
     useEffect(() => {
         if (tab) setActiveTab(tab);
@@ -36,6 +53,17 @@ export default function ProjectDetail() {
         setProject(proj || null);
         setTasks(proj?.tasks || []);
     }, [id, projects]);
+
+    const drillDownToTasks = useCallback(
+        (filterPatch) => {
+            const next = applyTaskFiltersToSearchParams(searchParams, filterPatch);
+            next.set("id", id);
+            next.set("tab", "tasks");
+            setSearchParams(next);
+            setActiveTab("tasks");
+        },
+        [id, searchParams, setSearchParams]
+    );
 
     const tabItems = useMemo(
         () =>
@@ -84,17 +112,35 @@ export default function ProjectDetail() {
                         </span>
                     </div>
                 </div>
-                {!readOnly && can(authUser, "canCreateTask") && (
-                    <button onClick={() => setShowCreateTask(true)} className="flex items-center gap-2 px-5 py-2 text-sm rounded bg-gradient-to-br from-blue-500 to-blue-600 text-white" >
-                        <PlusIcon className="size-4" />
-                        New Task
+                <div className="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={handleDownloadReport}
+                        disabled={downloadingReport}
+                        className="flex items-center gap-2 px-4 py-2 text-sm rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50"
+                    >
+                        {downloadingReport ? (
+                            <Loader2 className="size-4 animate-spin" />
+                        ) : (
+                            <Download className="size-4" />
+                        )}
+                        Download Report
                     </button>
-                )}
-                {readOnly && (
-                    <span className="text-xs text-amber-600 dark:text-amber-400 px-3 py-1 rounded border border-amber-500/30">
-                        Read-only (Client)
-                    </span>
-                )}
+                    {!readOnly && can(authUser, "canCreateTask") && (
+                        <button
+                            onClick={() => setShowCreateTask(true)}
+                            className="flex items-center gap-2 px-5 py-2 text-sm rounded bg-gradient-to-br from-blue-500 to-blue-600 text-white"
+                        >
+                            <PlusIcon className="size-4" />
+                            New Task
+                        </button>
+                    )}
+                    {readOnly && (
+                        <span className="text-xs text-amber-600 dark:text-amber-400 px-3 py-1 rounded border border-amber-500/30">
+                            Read-only (Client)
+                        </span>
+                    )}
+                </div>
             </div>
 
             {/* Info Cards */}
@@ -129,12 +175,12 @@ export default function ProjectDetail() {
                 <div className="mt-6">
                     {activeTab === "tasks" && (
                         <div className=" dark:bg-zinc-900/40 rounded max-w-6xl">
-                            <ProjectTasks tasks={tasks} />
+                            <ProjectTasks tasks={tasks} searchParams={searchParams} setSearchParams={setSearchParams} />
                         </div>
                     )}
                     {activeTab === "analytics" && (
                         <div className=" dark:bg-zinc-900/40 rounded max-w-6xl">
-                            <ProjectAnalytics tasks={tasks} project={project} />
+                            <ProjectAnalytics tasks={tasks} project={project} onDrillDown={drillDownToTasks} />
                         </div>
                     )}
                     {activeTab === "calendar" && (

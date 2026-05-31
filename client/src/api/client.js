@@ -108,8 +108,8 @@ export const createRaciRow = (projectId, body) =>
     });
 export const deleteRaciRow = (projectId, rowId) =>
     apiRequest(`/api/raci/project/${projectId}/rows/${rowId}/`, { method: "POST" });
-export const setRaciAssignment = (projectId, body) =>
-    apiRequest(`/api/raci/project/${projectId}/assignments/`, {
+export const updateRaciRowAssignments = (projectId, rowId, body) =>
+    apiRequest(`/api/raci/project/${projectId}/rows/${rowId}/assignments/`, {
         method: "POST",
         body: JSON.stringify(body),
     });
